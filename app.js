@@ -1,5 +1,11 @@
 const TARGET_SCORE = 200;
 const STORAGE_KEY = 'flip7-rechner-state-v1';
+const FLIP7_BONUS = 15;
+const MAX_SCORE_DIGITS = 3;
+
+// Line colors in a fixed, colorblind-checked order. Past eight players the hues repeat with a dash pattern.
+const PLAYER_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+const PLAYER_DASHES = [[], [7, 4], [2, 3]];
 
 // Runtime-only app state (no persistence across page reloads).
 const state = {
@@ -16,11 +22,27 @@ const state = {
 let scoreChart;
 let prevGameOver = false;
 
+// Replacing the table removes the focused input, which makes the browser fire "change" in the middle of a render.
+let isRendering = false;
+
+// Score cell being edited with the on-screen pad: { roundId, playerId, digits, bonus, fresh } or null.
+let pad = null;
+
 const el = {
   playerForm: document.getElementById('playerForm'),
   playerNameInput: document.getElementById('playerNameInput'),
   playersDetails: document.getElementById('playersDetails'),
   playersList: document.getElementById('playersList'),
+  playersCount: document.getElementById('playersCount'),
+  tableHead: document.getElementById('tableHead'),
+  tableWrap: document.getElementById('tableWrap'),
+  pad: document.getElementById('pad'),
+  padName: document.getElementById('padName'),
+  padMeta: document.getElementById('padMeta'),
+  padValue: document.getElementById('padValue'),
+  padBonus: document.getElementById('padBonus'),
+  padNext: document.getElementById('padNext'),
+  roundsCard: document.getElementById('roundsCard'),
   roundsActions: document.getElementById('roundsActions'),
   roundsThead: document.getElementById('roundsThead'),
   roundsTbody: document.getElementById('roundsTbody'),
@@ -58,6 +80,8 @@ let dialogResolver;
 let renameResolver;
 let restartResolver;
 const mobilePlayersQuery = window.matchMedia('(max-width: 640px)');
+// Touch input uses the on-screen pad, mouse and keyboard type straight into the cell.
+let usePad = window.matchMedia('(pointer: coarse)').matches;
 
 function initImpressumMail() {
   const user = 'j-mann';
@@ -86,20 +110,27 @@ function createPlayer(name) {
   return {
     id: crypto.randomUUID(),
     name,
+    color: nextFreeColor(state.players),
   };
 }
 
-function createRound() {
-  // New rounds always include every current player with 0 points.
-  const scores = {};
-  for (const player of state.players) {
-    scores[player.id] = 0;
+// The color slot is stored per player so removing someone never recolors the others.
+function nextFreeColor(players) {
+  const used = new Set(players.map((player) => player.color));
+  let slot = 0;
+  while (used.has(slot)) {
+    slot += 1;
   }
 
-  return {
-    id: crypto.randomUUID(),
-    scores,
-  };
+  return slot;
+}
+
+function playerColor(player) {
+  return PLAYER_COLORS[player.color % PLAYER_COLORS.length];
+}
+
+function createRound() {
+  return createRoundForPlayers(state.players);
 }
 
 function normalizePlayerName(name) {
@@ -116,10 +147,15 @@ function clampScore(value) {
   return Math.max(0, Math.trunc(parsed));
 }
 
+// null means "not entered yet", which is different from a round with 0 points.
+function normalizeScore(value) {
+  return value === null || value === undefined || value === '' ? null : clampScore(value);
+}
+
 function createRoundForPlayers(players) {
   const scores = {};
   for (const player of players) {
-    scores[player.id] = 0;
+    scores[player.id] = null;
   }
 
   return {
@@ -174,7 +210,9 @@ function normalizePlayers(playersInput) {
     }
 
     seenIds.add(id);
-    players.push({ id, name: normalizedName });
+    const hasFreeColor =
+      Number.isInteger(player.color) && player.color >= 0 && !players.some((entry) => entry.color === player.color);
+    players.push({ id, name: normalizedName, color: hasFreeColor ? player.color : nextFreeColor(players) });
   }
 
   return players;
@@ -196,7 +234,7 @@ function normalizeRounds(roundsInput, players) {
     const scores = {};
     const rawScores = round.scores && typeof round.scores === 'object' ? round.scores : {};
     for (const player of players) {
-      scores[player.id] = clampScore(rawScores[player.id]);
+      scores[player.id] = normalizeScore(rawScores[player.id]);
     }
 
     let id = typeof round.id === 'string' && round.id ? round.id : crypto.randomUUID();
@@ -217,11 +255,12 @@ function saveStateToStorage() {
       players: state.players.map((player) => ({
         id: player.id,
         name: player.name,
+        color: player.color,
       })),
       rounds: state.rounds.map((round) => {
         const scores = {};
         for (const player of state.players) {
-          scores[player.id] = clampScore(round.scores[player.id]);
+          scores[player.id] = normalizeScore(round.scores[player.id]);
         }
 
         return {
@@ -457,9 +496,10 @@ async function addPlayer(name) {
 
   const player = createPlayer(normalized);
   state.players.push(player);
-  for (const round of state.rounds) {
-    round.scores[player.id] = 0;
-  }
+  // Rounds played before someone joined count as 0, only the current one is still open.
+  state.rounds.forEach((round, index) => {
+    round.scores[player.id] = index === state.rounds.length - 1 ? null : 0;
+  });
   render();
   return true;
 }
@@ -518,8 +558,15 @@ async function addRound() {
     return;
   }
 
-  state.rounds.push(createRound());
+  const round = createRound();
+  state.rounds.push(round);
   render();
+
+  if (usePad) {
+    openPad(round.id, state.players[0].id);
+  } else {
+    focusScoreInput((state.rounds.length - 1) * state.players.length);
+  }
 }
 
 function updateScore(roundId, playerId, value) {
@@ -528,8 +575,8 @@ function updateScore(roundId, playerId, value) {
     return;
   }
 
-  // Score inputs are sanitized centrally: integer + non-negative.
-  round.scores[playerId] = clampScore(value);
+  // Score inputs are sanitized centrally: integer + non-negative, or null when left empty.
+  round.scores[playerId] = normalizeScore(value);
   render();
 }
 
@@ -543,7 +590,179 @@ function focusScoreInput(order) {
   target.select();
 }
 
+// ---------- Score Pad ----------
+
+function getPadValue() {
+  if (pad.digits === '' && !pad.bonus) {
+    return null;
+  }
+
+  return Number(pad.digits) + (pad.bonus ? FLIP7_BONUS : 0);
+}
+
+function openPad(roundId, playerId) {
+  const round = state.rounds.find((item) => item.id === roundId);
+  if (!round) {
+    return;
+  }
+
+  const score = round.scores[playerId] ?? null;
+  // "fresh": the first digit replaces the stored value, like typing over a selection.
+  pad = { roundId, playerId, digits: score === null ? '' : String(score), bonus: false, fresh: true };
+  renderPad();
+  revealActiveCell();
+}
+
+function closePad() {
+  pad = null;
+  renderPad();
+}
+
+// Next player of the round without a score, searching onwards from the active one.
+function findNextOpenPlayer() {
+  const round = state.rounds.find((item) => item.id === pad.roundId);
+  const start = state.players.findIndex((player) => player.id === pad.playerId);
+
+  for (let step = 1; step < state.players.length; step += 1) {
+    const player = state.players[(start + step) % state.players.length];
+    if ((round.scores[player.id] ?? null) === null) {
+      return player;
+    }
+  }
+
+  return null;
+}
+
+function goToNextOpenPlayer() {
+  const next = findNextOpenPlayer();
+  if (next) {
+    openPad(pad.roundId, next.id);
+  } else {
+    closePad();
+  }
+}
+
+function commitPad() {
+  updateScore(pad.roundId, pad.playerId, getPadValue());
+}
+
+function handlePadKey(key) {
+  if (!pad) {
+    return;
+  }
+
+  if (/^\d$/.test(key)) {
+    const digits = pad.fresh ? key : String(Number(pad.digits + key));
+    if (digits.length > MAX_SCORE_DIGITS) {
+      return;
+    }
+    pad.digits = digits;
+    pad.fresh = false;
+    commitPad();
+    return;
+  }
+
+  switch (key) {
+    case 'back':
+      if (pad.digits === '') {
+        pad.bonus = false;
+      }
+      pad.digits = pad.digits.slice(0, -1);
+      pad.fresh = false;
+      commitPad();
+      break;
+    case 'bonus':
+      pad.bonus = !pad.bonus;
+      commitPad();
+      break;
+    case 'bust':
+      pad.digits = '0';
+      pad.bonus = false;
+      commitPad();
+      goToNextOpenPlayer();
+      break;
+    case 'next':
+      goToNextOpenPlayer();
+      break;
+    case 'close':
+      closePad();
+      break;
+  }
+}
+
+function renderPad() {
+  const roundIndex = pad ? state.rounds.findIndex((round) => round.id === pad.roundId) : -1;
+  const player = pad ? state.players.find((entry) => entry.id === pad.playerId) : undefined;
+  if (roundIndex < 0 || !player) {
+    // Also covers a round or player that was removed while the pad was open.
+    pad = null;
+  }
+
+  for (const input of el.roundsTbody.querySelectorAll('.points-input')) {
+    const isActive = pad !== null && input.dataset.roundId === pad.roundId && input.dataset.playerId === pad.playerId;
+    input.classList.toggle('points-input--active', isActive);
+  }
+
+  el.pad.hidden = pad === null;
+  // Reserves room for the pad so the page can scroll clear of it (see body.pad-open).
+  document.body.classList.toggle('pad-open', pad !== null);
+  document.body.style.setProperty('--pad-height', `${el.pad.offsetHeight}px`);
+  if (!pad) {
+    return;
+  }
+
+  const total = getTotalsMap()[player.id] ?? 0;
+  el.pad.style.setProperty('--player-color', playerColor(player));
+  el.padName.textContent = player.name;
+  el.padMeta.textContent = `Runde ${roundIndex + 1} · Gesamt ${total}`;
+  el.padValue.textContent = getPadValue() ?? '–';
+  el.padBonus.setAttribute('aria-pressed', String(pad.bonus));
+  el.padNext.textContent = findNextOpenPlayer() ? 'Weiter' : 'Fertig';
+}
+
+// Keeps the edited cell between the sticky names and the pad, and right of the sticky round column.
+function revealActiveCell() {
+  const input = el.roundsTbody.querySelector('.points-input--active');
+  if (!input) {
+    return;
+  }
+
+  const cell = input.closest('td').getBoundingClientRect();
+  const top = el.tableHead.offsetHeight + 8;
+  // In landscape the pad sits beside the table and covers nothing below it.
+  const padTop = el.pad.getBoundingClientRect().top;
+  const bottom = (padTop > 0 ? padTop : window.innerHeight) - 8;
+  if (cell.top < top) {
+    window.scrollBy({ top: cell.top - top });
+  } else if (cell.bottom > bottom) {
+    window.scrollBy({ top: cell.bottom - bottom });
+  }
+
+  const wrap = el.tableWrap.getBoundingClientRect();
+  const left = wrap.left + input.closest('tr').firstElementChild.offsetWidth;
+  if (cell.left < left) {
+    el.tableWrap.scrollLeft += cell.left - left;
+  } else if (cell.right > wrap.right) {
+    el.tableWrap.scrollLeft += cell.right - wrap.right;
+  }
+}
+
+function setUsePad(value) {
+  usePad = value;
+  for (const input of el.roundsTbody.querySelectorAll('.points-input')) {
+    input.readOnly = usePad;
+  }
+}
+
 // ---------- UI Rendering ----------
+
+function createColorSwatch(player) {
+  const swatch = document.createElement('span');
+  swatch.className = 'player-swatch';
+  swatch.style.background = playerColor(player);
+  swatch.setAttribute('aria-hidden', 'true');
+  return swatch;
+}
 
 async function removeRound(roundId) {
   const confirmed = await showConfirm('Runde löschen', 'Möchtest du diese Runde wirklich löschen?', {
@@ -575,6 +794,7 @@ function getPositionMap() {
 
 function renderPlayers() {
   el.playersList.innerHTML = '';
+  el.playersCount.textContent = state.players.length ? `(${state.players.length})` : '';
   if (!state.players.length) {
     const empty = document.createElement('li');
     empty.textContent = 'Noch keine Spieler';
@@ -618,6 +838,7 @@ function renderPlayers() {
     });
 
     actions.append(editBtn, removeBtn);
+    name.prepend(createColorSwatch(player));
     item.append(name, actions);
     el.playersList.append(item);
   }
@@ -628,6 +849,8 @@ function renderRoundsTable() {
   el.roundsTbody.innerHTML = '';
   el.roundsTfoot.innerHTML = '';
   el.roundsActions.innerHTML = '';
+  // Drives the shared column widths of the header and body tables.
+  el.roundsCard.style.setProperty('--player-count', String(state.players.length));
 
   const totals = getTotalsMap();
   const reachedTarget = Object.values(totals).some((score) => score >= TARGET_SCORE);
@@ -649,19 +872,22 @@ function renderRoundsTable() {
 
   for (const player of state.players) {
     const playerHead = document.createElement('th');
+    const playerLabel = document.createElement('span');
+    playerLabel.className = 'head-name';
+    playerLabel.textContent = player.name;
+    playerHead.title = player.name;
     if (winningPlayerIds.has(player.id)) {
-      playerHead.textContent = `${player.name} 👑`;
+      playerLabel.textContent = `👑 ${player.name}`;
       playerHead.classList.add('winner-column-head');
-      playerHead.title = 'Fuehrende Position';
-    } else {
-      playerHead.textContent = player.name;
+      playerHead.title = `${player.name} führt`;
     }
+    playerHead.append(playerLabel, createColorSwatch(player));
     headRow.append(playerHead);
   }
 
   const actionHead = document.createElement('th');
   actionHead.className = 'action-col';
-  actionHead.textContent = 'Aktion';
+  actionHead.setAttribute('aria-label', 'Aktion');
   headRow.append(actionHead);
 
   el.roundsThead.append(headRow);
@@ -689,9 +915,25 @@ function renderRoundsTable() {
 
   for (let roundIndex = 0; roundIndex < state.rounds.length; roundIndex += 1) {
     const round = state.rounds[roundIndex];
+    const isCurrentRound = roundIndex === state.rounds.length - 1;
+
+    if (isCurrentRound && roundIndex > 0) {
+      const dividerRow = document.createElement('tr');
+      dividerRow.className = 'round-divider';
+      const divider = document.createElement('td');
+      divider.colSpan = state.players.length + 2;
+      const dividerLabel = document.createElement('span');
+      dividerLabel.textContent = 'Aktuelle Runde';
+      divider.append(dividerLabel);
+      dividerRow.append(divider);
+      el.roundsTbody.append(dividerRow);
+    }
+
     const row = document.createElement('tr');
+    row.className = isCurrentRound ? 'round-current' : 'round-past';
     const roundCell = document.createElement('td');
-    roundCell.textContent = `Runde ${roundIndex + 1}`;
+    roundCell.textContent = String(roundIndex + 1);
+    roundCell.setAttribute('aria-label', `Runde ${roundIndex + 1}`);
     row.append(roundCell);
 
     for (let playerIndex = 0; playerIndex < state.players.length; playerIndex += 1) {
@@ -709,11 +951,39 @@ function renderRoundsTable() {
       const scoreOrder = roundIndex * state.players.length + playerIndex;
       input.dataset.scoreOrder = String(scoreOrder);
       input.tabIndex = 100 + scoreOrder;
-      input.value = round.scores[player.id] ?? 0;
+      input.value = round.scores[player.id] ?? '';
+      input.placeholder = '–';
+      input.readOnly = usePad;
+      input.dataset.roundId = round.id;
+      input.dataset.playerId = player.id;
+      input.setAttribute('aria-label', `${player.name}, Runde ${roundIndex + 1}`);
+      input.addEventListener('pointerdown', (event) => {
+        // Decide before focus happens: a read-only field never opens the phone keyboard.
+        setUsePad(event.pointerType !== 'mouse');
+      });
+      input.addEventListener('click', () => {
+        if (usePad) {
+          openPad(round.id, player.id);
+        } else {
+          closePad();
+        }
+      });
       input.addEventListener('change', (event) => {
+        if (isRendering) {
+          return;
+        }
         updateScore(round.id, player.id, event.target.value);
       });
       input.addEventListener('keydown', (event) => {
+        if (input.readOnly) {
+          if (event.key === 'Enter' && !pad) {
+            event.preventDefault();
+            event.stopPropagation();
+            openPad(round.id, player.id);
+          }
+          return;
+        }
+
         if (event.key === 'Tab') {
           event.preventDefault();
 
@@ -728,9 +998,7 @@ function renderRoundsTable() {
 
           // Persist current value before jumping to the next/previous field.
           updateScore(round.id, player.id, input.value);
-          requestAnimationFrame(() => {
-            focusScoreInput(nextOrder);
-          });
+          focusScoreInput(nextOrder);
           return;
         }
 
@@ -741,16 +1009,7 @@ function renderRoundsTable() {
         event.preventDefault();
         const currentOrder = Number(input.dataset.scoreOrder || 0);
         updateScore(round.id, player.id, input.value);
-        requestAnimationFrame(() => {
-          const nextInput = el.roundsTbody.querySelector(`[data-score-order="${currentOrder + 1}"]`);
-          if (nextInput) {
-            nextInput.focus();
-            nextInput.select();
-            return;
-          }
-
-          input.blur();
-        });
+        focusScoreInput(currentOrder + 1);
       });
       scoreCell.append(input);
       row.append(scoreCell);
@@ -835,7 +1094,7 @@ function renderRoundsActions({ reachedTarget, canAddRound }) {
   const addRoundBtn = document.createElement('button');
   addRoundBtn.type = 'button';
   addRoundBtn.className = 'rounds-action-btn rounds-action-btn-secondary';
-  addRoundBtn.textContent = 'Neue Runde hinzufügen';
+  addRoundBtn.textContent = '+ Neue Runde';
   addRoundBtn.disabled = !canAddRound;
   addRoundBtn.addEventListener('click', () => {
     void addRound();
@@ -877,20 +1136,25 @@ function renderRanking() {
 
   const reachedTarget = anyPlayerReachedTarget();
   if (reachedTarget) {
-    el.statusText.textContent = `${TARGET_SCORE} Punkte erreicht. Neustart ist in der Tabelle bei Platz verfügbar.`;
+    el.statusText.textContent = `${TARGET_SCORE} Punkte erreicht. Ein neues Spiel startest du unter der Tabelle.`;
   } else {
     el.statusText.textContent = 'Live-Platzierung während des Spiels.';
   }
 
-  ranking.forEach((entry, index) => {
+  const positions = getPositionMap();
+  for (const entry of ranking) {
     const item = document.createElement('li');
-    if (index === 0) {
+    if (positions[entry.id] === 1) {
       item.classList.add('top');
     }
 
-    item.innerHTML = `<span>${index + 1}. ${entry.name}</span><strong>${entry.total} Punkte</strong>`;
+    const name = document.createElement('span');
+    name.textContent = `${positions[entry.id]}. ${entry.name}`;
+    const total = document.createElement('strong');
+    total.textContent = `${entry.total} Punkte`;
+    item.append(name, total);
     el.rankingList.append(item);
-  });
+  }
 }
 
 function renderWinsPanel() {
@@ -910,65 +1174,152 @@ function renderWinsPanel() {
   for (const [name, winsCount] of entries) {
     const row = document.createElement('div');
     row.className = 'win-row';
-    row.innerHTML = `<span>${name}</span><strong>${winsCount}</strong>`;
+    const label = document.createElement('span');
+    label.textContent = name;
+    const count = document.createElement('strong');
+    count.textContent = String(winsCount);
+    row.append(label, count);
     el.winsList.append(row);
   }
 }
 
+// Running totals per player: one point for the start, then one after every round that has scores.
+function getScoreHistory() {
+  const lastRound = state.rounds[state.rounds.length - 1];
+  const isLastRoundEmpty =
+    !lastRound || state.players.every((player) => (lastRound.scores[player.id] ?? null) === null);
+  const rounds = isLastRoundEmpty ? state.rounds.slice(0, -1) : state.rounds;
+
+  const series = state.players.map((player) => {
+    let total = 0;
+    const data = [0];
+    for (const round of rounds) {
+      const score = round.scores[player.id] ?? null;
+      total += score ?? 0;
+      // A score still missing in the current round ends the line one round earlier.
+      data.push(score === null && round === lastRound ? null : total);
+    }
+    return { player, data };
+  });
+
+  return { labels: ['Start', ...rounds.map((_, index) => String(index + 1))], series };
+}
+
+const targetLinePlugin = {
+  id: 'targetLine',
+  beforeDatasetsDraw(chart) {
+    const { ctx, chartArea, scales } = chart;
+    const y = scales.y.getPixelForValue(TARGET_SCORE);
+    ctx.save();
+    ctx.strokeStyle = '#6a6259';
+    ctx.fillStyle = '#6a6259';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(chartArea.left, y);
+    ctx.lineTo(chartArea.right, y);
+    ctx.stroke();
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(`Ziel ${TARGET_SCORE}`, chartArea.left + 6, y - 3);
+    ctx.restore();
+  },
+};
+
 function renderChart() {
-  const totals = getTotalsMap();
-  // Keep chart order aligned with the table/player order (not ranking order).
-  const labels = state.players.map((player) => player.name);
-  const data = state.players.map((player) => totals[player.id] || 0);
+  const { labels, series } = getScoreHistory();
 
   if (!scoreChart) {
     scoreChart = new Chart(el.scoreChartCanvas, {
-      type: 'bar',
-      data: {
-        labels,
-        datasets: [
-          {
-            label: 'Punkte',
-            data,
-            borderWidth: 1,
-            borderColor: '#115e59',
-            backgroundColor: 'rgba(15, 118, 110, 0.55)',
-            borderRadius: 8,
-          },
-        ],
-      },
+      type: 'line',
+      data: { labels: [], datasets: [] },
+      plugins: [targetLinePlugin],
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
         plugins: {
           legend: {
-            display: false,
+            position: 'bottom',
+            labels: {
+              usePointStyle: true,
+              pointStyleWidth: 22,
+              padding: 12,
+              // The default takes the point border, which is the card color here.
+              generateLabels: (chart) =>
+                chart.data.datasets.map((dataset, datasetIndex) => ({
+                  datasetIndex,
+                  text: dataset.label,
+                  fontColor: '#1d1b1a',
+                  pointStyle: 'line',
+                  strokeStyle: dataset.borderColor,
+                  lineWidth: 3,
+                  lineDash: dataset.borderDash,
+                  hidden: !chart.isDatasetVisible(datasetIndex),
+                })),
+            },
+          },
+          tooltip: {
+            itemSort: (a, b) => b.parsed.y - a.parsed.y,
+            callbacks: {
+              labelColor: ({ dataset }) => ({ borderColor: dataset.borderColor, backgroundColor: dataset.borderColor }),
+              title: ([item]) => (!item || item.dataIndex === 0 ? 'Start' : `Nach Runde ${item.dataIndex}`),
+              label: ({ dataset, dataIndex, parsed }) => {
+                const gained = dataIndex > 0 ? ` (+${parsed.y - dataset.data[dataIndex - 1]})` : '';
+                return ` ${dataset.label}: ${parsed.y}${gained}`;
+              },
+            },
           },
         },
         scales: {
+          x: {
+            title: { display: true, text: 'Runde', color: '#6a6259' },
+            ticks: { color: '#6a6259', maxRotation: 0 },
+            grid: { display: false },
+          },
           y: {
             beginAtZero: true,
-            suggestedMax: Math.max(TARGET_SCORE, ...data, 0),
-            ticks: {
-              precision: 0,
-            },
+            // Leaves room for the target label above its line.
+            suggestedMax: TARGET_SCORE + 20,
+            ticks: { precision: 0, stepSize: 50, color: '#6a6259' },
+            grid: { color: 'rgba(50, 42, 30, 0.1)' },
           },
         },
       },
     });
-    return;
   }
 
+  // Reuse dataset objects so lines hidden via the legend stay hidden across renders.
+  const existing = new Map(scoreChart.data.datasets.map((dataset) => [dataset.playerId, dataset]));
   scoreChart.data.labels = labels;
-  scoreChart.data.datasets[0].data = data;
-  scoreChart.options.scales.y.suggestedMax = Math.max(TARGET_SCORE, ...data, 0);
-  scoreChart.update();
+  scoreChart.data.datasets = series.map(({ player, data }) => {
+    const color = playerColor(player);
+    const dash = PLAYER_DASHES[Math.floor(player.color / PLAYER_COLORS.length) % PLAYER_DASHES.length];
+    return Object.assign(existing.get(player.id) ?? { playerId: player.id }, {
+      label: player.name,
+      data,
+      borderColor: color,
+      backgroundColor: color,
+      borderDash: dash,
+      borderWidth: 2,
+      borderJoinStyle: 'round',
+      pointRadius: 4,
+      pointHoverRadius: 6,
+      pointBorderColor: '#fffdf6',
+      pointBorderWidth: 1.5,
+    });
+  });
+  // No animation while typing on the pad, otherwise the lines wobble with every digit.
+  scoreChart.update(pad ? 'none' : undefined);
 }
 
 function render() {
   // Single render entry point after each state mutation.
+  isRendering = true;
   renderPlayers();
   renderRoundsTable();
+  isRendering = false;
+  renderPad();
   renderRanking();
   renderWinsPanel();
   renderChart();
@@ -1104,7 +1455,42 @@ el.legalDialogCloseBtn.addEventListener('click', () => {
   el.legalDialog.close('close');
 });
 
+el.pad.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-key]');
+  if (button) {
+    handlePadKey(button.dataset.key);
+  }
+});
+
+// Tablets with a physical keyboard can type while the pad is open.
+document.addEventListener('keydown', (event) => {
+  const isTextField = event.target.matches('input:not([readonly])');
+  if (!pad || isTextField || document.querySelector('dialog[open]') || event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  }
+
+  const isOnButton = event.target.closest('button') !== null;
+  const keyMap = { Backspace: 'back', Escape: 'close', ...(isOnButton ? {} : { Enter: 'next' }) };
+  const key = /^\d$/.test(event.key) ? event.key : keyMap[event.key];
+  if (key) {
+    event.preventDefault();
+    handlePadKey(key);
+  }
+});
+
+el.tableWrap.addEventListener('scroll', () => {
+  el.tableHead.scrollLeft = el.tableWrap.scrollLeft;
+});
+
+el.tableHead.addEventListener('scroll', () => {
+  el.tableWrap.scrollLeft = el.tableHead.scrollLeft;
+});
+
 initImpressumMail();
 loadStateFromStorage();
 syncPlayersDetailsMode();
+if (mobilePlayersQuery.matches && hasAnyData()) {
+  // Resuming a running game on a phone: show the score table first.
+  el.playersDetails.open = false;
+}
 render();

@@ -22,7 +22,7 @@
       <section class="card" id="playersCard">
         <details id="playersDetails" class="players-details" open>
           <summary class="card-head players-summary">
-            <h2>Spieler</h2>
+            <h2>Spieler <span id="playersCount" class="players-count"></span></h2>
             <span class="players-chevron" aria-hidden="true"></span>
           </summary>
           <div class="players-content">
@@ -42,12 +42,17 @@
         <div class="card-head row-between">
           <div>
             <h2>Runden und Punkte</h2>
-            <p>Punktetabelle: Runden als Zeilen, Spieler als Spalten.</p>
+            <p>Feld antippen und Punkte eintragen. Auch alte Runden bleiben änderbar.</p>
           </div>
         </div>
-        <div class="table-wrap">
-          <table id="roundsTable">
+        <!-- The header is its own table: inside the horizontally scrolling wrapper it could not stick to the page. -->
+        <div id="tableHead" class="table-head">
+          <table>
             <thead id="roundsThead"></thead>
+          </table>
+        </div>
+        <div id="tableWrap" class="table-wrap">
+          <table id="roundsTable">
             <tbody id="roundsTbody"></tbody>
             <tfoot id="roundsTfoot"></tfoot>
           </table>
@@ -68,11 +73,11 @@
 
       <section class="card" id="chartCard">
         <div class="card-head">
-          <h2>Punktediagramm</h2>
-          <p>Aktueller Punktestand aller Spieler.</p>
+          <h2>Punkteverlauf</h2>
+          <p>Punktestand nach jeder Runde.</p>
         </div>
         <div class="chart-wrap">
-          <canvas id="scoreChart"></canvas>
+          <canvas id="scoreChart" role="img" aria-label="Liniendiagramm: Punktestand aller Spieler nach jeder Runde"></canvas>
         </div>
       </section>
 
@@ -90,11 +95,38 @@
     </main>
 
     <footer class="app-footer">
-      <p>Erstellt von Jakob Mann. Letzte Änderung: 06.08.2026</p>
+      <p>Erstellt von Jakob Mann. Letzte Änderung: 25.12.2026</p>
       <p>
         <button id="legalDialogOpenBtn" class="link-btn" type="button">Impressum &amp; Datenschutz</button>
       </p>
     </footer>
+
+    <section id="pad" class="pad" aria-label="Punkte eingeben" hidden>
+      <div class="pad-head">
+        <div class="pad-info">
+          <span id="padName" class="pad-name"></span>
+          <span id="padMeta" class="pad-meta"></span>
+        </div>
+        <output id="padValue" class="pad-value" aria-live="polite"></output>
+        <button type="button" class="pad-close" data-key="close" aria-label="Eingabe schließen">✕</button>
+      </div>
+      <div class="pad-keys">
+        <button type="button" class="pad-key" data-key="1">1</button>
+        <button type="button" class="pad-key" data-key="2">2</button>
+        <button type="button" class="pad-key" data-key="3">3</button>
+        <button type="button" class="pad-key pad-key-soft" data-key="back" aria-label="Letzte Ziffer löschen">⌫</button>
+        <button type="button" class="pad-key" data-key="4">4</button>
+        <button type="button" class="pad-key" data-key="5">5</button>
+        <button type="button" class="pad-key" data-key="6">6</button>
+        <button type="button" class="pad-key pad-key-bonus" data-key="bonus" id="padBonus" aria-pressed="false">+15<small>Flip 7</small></button>
+        <button type="button" class="pad-key" data-key="7">7</button>
+        <button type="button" class="pad-key" data-key="8">8</button>
+        <button type="button" class="pad-key" data-key="9">9</button>
+        <button type="button" class="pad-key pad-key-bust" data-key="bust">Bust<small>0 Pkt.</small></button>
+        <button type="button" class="pad-key pad-key-zero" data-key="0">0</button>
+        <button type="button" class="pad-key pad-key-next" data-key="next" id="padNext">Weiter</button>
+      </div>
+    </section>
 
     <dialog id="appDialog" class="popup-dialog">
       <form method="dialog" class="dialog-content popup-content">

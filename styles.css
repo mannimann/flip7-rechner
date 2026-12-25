@@ -346,9 +346,29 @@ input[type='text'] {
   color: #7f1d1d;
 }
 
+/* Header and body are two tables; both take their column widths from these variables. */
+#roundsCard {
+  --round-col: 58px;
+  --action-col: 48px;
+  --player-col: 72px;
+}
+
+.table-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin-top: 0.8rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  box-shadow: 0 6px 10px -8px rgba(23, 19, 13, 0.45);
+}
+
+.table-head::-webkit-scrollbar {
+  display: none;
+}
+
 .table-wrap {
   overflow-x: auto;
-  margin-top: 0.8rem;
 }
 
 .rounds-actions {
@@ -400,30 +420,49 @@ input[type='text'] {
 
 table {
   width: 100%;
-  border-collapse: collapse;
-  min-width: 480px;
+  min-width: calc(var(--round-col) + var(--action-col) + var(--player-count, 1) * var(--player-col));
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
 th,
 td {
-  border: 1px solid var(--line);
-  padding: 0.45rem;
+  border-bottom: 1px solid var(--line);
+  padding: 0.35rem 0.25rem;
   text-align: center;
 }
 
 th {
   background: #f9f3e2;
+  vertical-align: bottom;
+}
+
+.head-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  line-height: 1.15;
+}
+
+.player-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.player-name .player-swatch {
+  margin-right: 0.45rem;
+  vertical-align: middle;
 }
 
 .action-col {
-  width: 74px;
-  text-align: center;
-}
-
-th.action-col,
-td.action-col {
-  padding-right: 0.35rem;
-  padding-left: 0.35rem;
+  width: var(--action-col);
 }
 
 tfoot td {
@@ -437,17 +476,98 @@ tfoot td {
 
 td:first-child,
 th:first-child {
-  min-width: 66px;
-  text-align: left;
+  width: var(--round-col);
   font-weight: 700;
   position: sticky;
   left: 0;
+  z-index: 1;
   background: #fdf8ea;
 }
 
-.points-input {
-  width: 62px;
-  min-width: 62px;
+th:first-child {
+  background: #f9f3e2;
+}
+
+th:first-child,
+tfoot td:first-child {
+  font-size: 0.8rem;
+}
+
+input.points-input {
+  width: 100%;
+  max-width: 88px;
+  min-height: 44px;
+  text-align: center;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  touch-action: manipulation;
+}
+
+.points-input:read-only {
+  cursor: pointer;
+  caret-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Past rounds step back: flat, muted values that still react to a tap. */
+.round-past td {
+  background: rgba(106, 98, 89, 0.07);
+  color: var(--muted);
+}
+
+.round-past td:first-child {
+  background: #f3eddf;
+}
+
+.round-past .points-input {
+  min-height: 40px;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+.round-past .points-input:hover {
+  border-color: var(--line);
+}
+
+.round-divider td:first-child {
+  position: static;
+  padding: 0.75rem 0 0.3rem;
+  text-align: left;
+  background: none;
+  border-bottom: 2px solid var(--accent);
+}
+
+.round-divider span {
+  position: sticky;
+  left: 0.35rem;
+  color: var(--accent-strong);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.round-current td {
+  background: #e3f3ee;
+  border-bottom: 2px solid var(--accent);
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.round-current .points-input {
+  font-size: 1.1rem;
+  font-weight: 700;
+  border-color: rgba(15, 118, 110, 0.45);
+}
+
+.points-input.points-input--active {
+  color: var(--ink);
+  background: #fff;
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 .round-cell-end {
@@ -458,8 +578,9 @@ th:first-child {
 .table-action-btn {
   border: 0;
   border-radius: 999px;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
+  touch-action: manipulation;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -538,11 +659,6 @@ th:first-child {
   background: #fff6da;
 }
 
-.winner-column-cell .points-input {
-  border-color: #d1aa4a;
-  background: #fffaf0;
-}
-
 .winner-total-cell {
   font-weight: 800;
   color: #5f4511;
@@ -584,8 +700,7 @@ th:first-child {
 
 .chart-wrap {
   position: relative;
-  height: 260px;
-  min-height: 220px;
+  height: 340px;
   margin-top: 0.8rem;
 }
 
@@ -616,6 +731,187 @@ th:first-child {
   flex-direction: row;
   gap: 0.5rem;
   flex-wrap: wrap;
+}
+
+/* ---------- Score pad ---------- */
+
+.pad {
+  position: fixed;
+  z-index: 10;
+  bottom: 0;
+  left: 50%;
+  width: min(480px, 100%);
+  transform: translateX(-50%);
+  padding: 0.6rem 0.6rem calc(0.6rem + env(safe-area-inset-bottom));
+  background: #fffdf6;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -10px 30px rgba(23, 19, 13, 0.22);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pad[hidden] {
+  display: none;
+}
+
+.pad button {
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pad-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.pad-info {
+  flex: 1;
+  min-width: 0;
+  padding-left: 0.55rem;
+  border-left: 4px solid var(--player-color);
+}
+
+.pad-name,
+.pad-meta {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pad-name {
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.pad-meta {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.pad-value {
+  min-width: 3.2ch;
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pad-close {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+body.pad-open {
+  padding-bottom: calc(var(--pad-height) + 16px);
+}
+
+.pad-keys {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.4rem;
+}
+
+.pad-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  border-radius: 12px;
+  background: #f4ebd4;
+  color: var(--ink);
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.pad-key:active,
+.pad-close:active {
+  filter: brightness(0.9);
+}
+
+.pad-key small {
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.pad-key-soft {
+  background: #e8dfc9;
+}
+
+.pad-key-bonus {
+  background: #dff4ef;
+  color: #0f4e49;
+  font-size: 1.1rem;
+}
+
+.pad-key-bonus[aria-pressed='true'] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.pad-key-bust {
+  background: #f9d5d5;
+  color: #7f1d1d;
+  font-size: 1.1rem;
+}
+
+.pad-key-zero,
+.pad-key-next {
+  grid-column: span 2;
+}
+
+.pad-key-next {
+  background: var(--accent-strong);
+  color: #fff;
+  font-size: 1.1rem;
+}
+
+.pad-key:focus-visible,
+.pad-close:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 1px;
+}
+
+/* Phone in landscape: a bottom pad would hide the whole table, so dock it to the side. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .pad {
+    top: 0;
+    right: 0;
+    left: auto;
+    width: 44%;
+    max-width: 380px;
+    transform: none;
+    overflow-y: auto;
+    border-radius: 18px 0 0 18px;
+  }
+
+  body.pad-open {
+    padding-right: calc(min(44%, 380px) + 0.65rem);
+    padding-bottom: 1rem;
+  }
+
+  .pad-key {
+    min-height: 44px;
+  }
+
+  .pad-meta {
+    white-space: normal;
+  }
 }
 
 dialog {
@@ -740,6 +1036,14 @@ dialog::backdrop {
   display: block;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 @keyframes reveal {
   from {
     opacity: 0;
@@ -804,24 +1108,9 @@ dialog::backdrop {
     max-width: 140px;
   }
 
-  table {
-    min-width: 0;
-  }
-
   th,
   td {
-    padding: 0.38rem;
     font-size: 0.9rem;
-  }
-
-  .points-input {
-    width: 72px;
-    min-width: 50px;
-    padding: 0.45rem 0.45rem;
-  }
-
-  .action-col {
-    width: 58px;
   }
 
   .ranking-list {
@@ -839,11 +1128,6 @@ dialog::backdrop {
 
   .win-row {
     padding: 0.35rem 0.5rem;
-  }
-
-  .chart-wrap {
-    height: 220px;
-    min-height: 190px;
   }
 
   .popup-dialog {
@@ -966,9 +1250,11 @@ dialog::backdrop {
     padding: 0 0.4rem;
   }
 
-  .table-wrap {
-    margin-top: 0.65rem;
-    border-radius: 0;
+  #roundsCard {
+    /* Five players fit a 375px phone without scrolling sideways. */
+    --round-col: 44px;
+    --action-col: 34px;
+    --player-col: 50px;
   }
 
   .rounds-actions {
@@ -979,35 +1265,30 @@ dialog::backdrop {
 
   .rounds-action-btn {
     width: 100%;
-    font-size: 0.92rem;
+    min-height: 46px;
+    font-size: 1rem;
     padding: 0.5rem 0.6rem;
-  }
-
-  table {
-    min-width: 0;
   }
 
   th,
   td {
-    padding: 0.24rem;
-    font-size: 0.78rem;
+    padding-right: 0.15rem;
+    padding-left: 0.15rem;
+    font-size: 0.85rem;
   }
 
-  .points-input {
-    width: 50px;
-    min-width: 50px;
-    border-radius: 8px;
-    padding: 0.26rem 0.24rem;
+  th:first-child,
+  tfoot td:first-child {
+    font-size: 0.7rem;
   }
 
-  .action-col {
-    width: 40px;
+  .head-name {
+    font-size: 0.8rem;
   }
 
-  .table-action-btn {
-    width: 24px;
-    height: 24px;
-    font-size: 0.95rem;
+  input.points-input {
+    padding-right: 0.1rem;
+    padding-left: 0.1rem;
   }
 
   .table-rank {
@@ -1047,28 +1328,10 @@ dialog::backdrop {
   .popup-actions {
     gap: 0.4rem;
   }
-
-  .chart-wrap {
-    height: 190px;
-    min-height: 170px;
-  }
 }
 
 @media (max-width: 420px) {
   .app-title {
     font-size: 1.22rem;
-  }
-
-  table {
-    min-width: 0;
-  }
-
-  .points-input {
-    width: 50px;
-    min-width: 50px;
-  }
-
-  .action-col {
-    width: 36px;
   }
 }
