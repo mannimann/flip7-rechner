@@ -33,6 +33,10 @@
               <input id="playerNameInput" type="text" maxlength="20" placeholder="Name" required />
               <button class="btn" type="submit">Spieler hinzufügen</button>
             </form>
+            <div id="knownPlayers" class="known-players" hidden>
+              <p class="known-players-label">Schon mal dabei:</p>
+              <div id="knownPlayersList" class="known-players-list"></div>
+            </div>
             <ul id="playersList" class="tag-list"></ul>
           </div>
         </details>
@@ -67,7 +71,7 @@
         </div>
         <ol id="rankingList" class="ranking-list"></ol>
         <div class="ranking-actions">
-          <button id="restartFromRankingBtn" class="btn btn-danger" type="button">Neu starten</button>
+          <button id="restartFromRankingBtn" class="btn" type="button">Neues Spiel</button>
         </div>
       </section>
 
@@ -92,10 +96,19 @@
           <button id="resetAllDataBtn" class="btn btn-danger" type="button">Alle Daten löschen</button>
         </div>
       </section>
+
+      <section class="card" id="archiveCard">
+        <div class="card-head">
+          <h2>Spielarchiv</h2>
+          <p>Frühere Spiele ansehen, fortsetzen oder mit denselben Spielern neu starten.</p>
+        </div>
+        <div id="archiveList" class="archive-list"></div>
+        <button id="archiveMoreBtn" class="link-btn archive-more" type="button" hidden></button>
+      </section>
     </main>
 
     <footer class="app-footer">
-      <p>Erstellt von Jakob Mann. Letzte Änderung: 25.12.2026</p>
+      <p>Erstellt von Jakob Mann. Letzte Änderung: 26.12.2026</p>
       <p>
         <button id="legalDialogOpenBtn" class="link-btn" type="button">Impressum &amp; Datenschutz</button>
       </p>
@@ -154,20 +167,38 @@
 
     <dialog id="restartDialog" class="popup-dialog">
       <form method="dialog" class="dialog-content popup-content">
-        <p class="popup-eyebrow">Spiel zurücksetzen</p>
-        <h3>Wie soll neu gestartet werden?</h3>
-        <p id="restartDialogMessage">Du kannst neu starten mit oder ohne Siegpunkt für den aktuellen Führenden.</p>
+        <p class="popup-eyebrow">Neues Spiel</p>
+        <h3>Wie soll das aktuelle Spiel enden?</h3>
+        <p id="restartDialogMessage"></p>
         <menu class="popup-actions popup-actions-stack">
           <button id="restartNoWinBtn" value="no-win" class="btn popup-top-action" type="button">
-            Ohne Sieg neu starten
+            Offen lassen, später fortsetzen
           </button>
           <div class="popup-choice-row">
             <button id="restartCancelBtn" value="cancel" class="btn btn-secondary" type="button">Abbrechen</button>
-            <button id="restartWithWinBtn" value="with-win" class="btn btn-danger" type="button">
-              Mit Sieg neu starten
+            <button id="restartWithWinBtn" value="with-win" class="btn" type="button">
+              Mit Sieg beenden
             </button>
           </div>
         </menu>
+      </form>
+    </dialog>
+
+    <dialog id="gameDialog" class="popup-dialog">
+      <form method="dialog" class="dialog-content popup-content">
+        <p id="gameDialogStatus" class="popup-eyebrow"></p>
+        <h3 id="gameDialogTitle"></h3>
+        <ol id="gameDialogRanking" class="ranking-list game-ranking"></ol>
+        <div class="chart-wrap game-chart">
+          <canvas id="gameDialogChart" role="img" aria-label="Liniendiagramm: Punktestand nach jeder Runde"></canvas>
+        </div>
+        <p id="gameDialogNote" class="game-note"></p>
+        <div class="game-actions">
+          <button id="gameResumeBtn" class="btn" type="button">Fortsetzen</button>
+          <button id="gameRematchBtn" class="btn btn-secondary" type="button">Neues Spiel mit diesen Spielern</button>
+          <button id="gameDeleteBtn" class="btn btn-danger" type="button">Löschen</button>
+          <button id="gameCloseBtn" class="btn btn-secondary" type="button">Schließen</button>
+        </div>
       </form>
     </dialog>
 
@@ -195,8 +226,8 @@
               technisch sicheren Auslieferung der Seite (Art. 6 Abs. 1 lit. f DSGVO).
             </p>
             <p>
-              <strong>Lokale Speicherung:</strong> Spielerliste und Punktestand werden ausschließlich lokal im Browser
-              (localStorage) gespeichert. Diese Daten verlassen dein Gerät nicht.
+              <strong>Lokale Speicherung:</strong> Spielerliste, Punktestand, Siege und Spielarchiv werden ausschließlich
+              lokal im Browser (localStorage) gespeichert. Diese Daten verlassen dein Gerät nicht.
             </p>
             <p>
               <strong>Externe Ressourcen:</strong> Alle eingebundenen Skripte und Schriftarten werden lokal von diesem

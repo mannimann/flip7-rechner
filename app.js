@@ -2,13 +2,18 @@ const TARGET_SCORE = 200;
 const STORAGE_KEY = 'flip7-rechner-state-v1';
 const FLIP7_BONUS = 15;
 const MAX_SCORE_DIGITS = 3;
+const ARCHIVE_PREVIEW_COUNT = 5;
+const MAX_KNOWN_PLAYERS = 12;
 
 // Line colors in a fixed, colorblind-checked order. Past eight players the hues repeat with a dash pattern.
 const PLAYER_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 const PLAYER_DASHES = [[], [7, 4], [2, 3]];
 
-// Runtime-only app state (no persistence across page reloads).
+// App state, mirrored to localStorage on every render.
 const state = {
+  gameId: crypto.randomUUID(),
+  // Time of the last score change, shown as the date of the game in the archive.
+  playedAt: Date.now(),
   players: [],
   rounds: [
     {
@@ -17,9 +22,15 @@ const state = {
     },
   ],
   wins: {},
+  // Earlier games: { id, playedAt, players, rounds, winnerIds, winCounted }.
+  // rounds holds plain score arrays in player order; no winnerIds means the game is still open.
+  archive: [],
 };
 
 let scoreChart;
+let gameDialogChart;
+let gameDialogId = null;
+let showFullArchive = false;
 let prevGameOver = false;
 
 // Replacing the table removes the focused input, which makes the browser fire "change" in the middle of a render.
@@ -71,6 +82,20 @@ const el = {
   scoreChartCanvas: document.getElementById('scoreChart'),
   impressumMail: document.getElementById('impressumMail'),
   datenschutzMail: document.getElementById('datenschutzMail'),
+  knownPlayers: document.getElementById('knownPlayers'),
+  knownPlayersList: document.getElementById('knownPlayersList'),
+  archiveList: document.getElementById('archiveList'),
+  archiveMoreBtn: document.getElementById('archiveMoreBtn'),
+  gameDialog: document.getElementById('gameDialog'),
+  gameDialogStatus: document.getElementById('gameDialogStatus'),
+  gameDialogTitle: document.getElementById('gameDialogTitle'),
+  gameDialogRanking: document.getElementById('gameDialogRanking'),
+  gameDialogNote: document.getElementById('gameDialogNote'),
+  gameResumeBtn: document.getElementById('gameResumeBtn'),
+  gameRematchBtn: document.getElementById('gameRematchBtn'),
+  gameDeleteBtn: document.getElementById('gameDeleteBtn'),
+  gameCloseBtn: document.getElementById('gameCloseBtn'),
+  gameDialogCanvas: document.getElementById('gameDialogChart'),
   legalDialog: document.getElementById('legalDialog'),
   legalDialogOpenBtn: document.getElementById('legalDialogOpenBtn'),
   legalDialogCloseBtn: document.getElementById('legalDialogCloseBtn'),
@@ -106,11 +131,15 @@ function syncPlayersDetailsMode() {
 
 // ---------- Data Factory ----------
 
+// Returning players keep their id, name spelling and, if still free, their color.
 function createPlayer(name) {
+  const known = findKnownPlayers().find((entry) => entry.name.toLowerCase() === name.toLowerCase());
+  const isFree = (key) => known?.[key] !== undefined && !state.players.some((player) => player[key] === known[key]);
+
   return {
-    id: crypto.randomUUID(),
-    name,
-    color: nextFreeColor(state.players),
+    id: isFree('id') ? known.id : crypto.randomUUID(),
+    name: known?.name ?? name,
+    color: isFree('color') ? known.color : nextFreeColor(state.players),
   };
 }
 
@@ -249,9 +278,44 @@ function normalizeRounds(roundsInput, players) {
   return rounds.length ? rounds : [createRoundForPlayers(players)];
 }
 
+function normalizeArchive(archiveInput) {
+  if (!Array.isArray(archiveInput)) {
+    return [];
+  }
+
+  const games = [];
+  for (const game of archiveInput) {
+    const players = normalizePlayers(game?.players);
+    // Scores are matched by position, so a game with unreadable players cannot be restored.
+    if (!players.length || players.length !== game.players.length || !Array.isArray(game.rounds)) {
+      continue;
+    }
+
+    const winnerIds = Array.isArray(game.winnerIds)
+      ? game.winnerIds.filter((id) => players.some((player) => player.id === id))
+      : [];
+    games.push({
+      id: typeof game.id === 'string' && game.id ? game.id : crypto.randomUUID(),
+      playedAt: normalizeTimestamp(game.playedAt),
+      players,
+      rounds: game.rounds.filter(Array.isArray).map((scores) => players.map((_, index) => normalizeScore(scores[index]))),
+      winnerIds,
+      winCounted: winnerIds.length > 0 && game.winCounted === true,
+    });
+  }
+
+  return games;
+}
+
+function normalizeTimestamp(value) {
+  return Number.isFinite(value) && value > 0 ? value : Date.now();
+}
+
 function saveStateToStorage() {
   try {
     const snapshot = {
+      gameId: state.gameId,
+      playedAt: state.playedAt,
       players: state.players.map((player) => ({
         id: player.id,
         name: player.name,
@@ -269,6 +333,7 @@ function saveStateToStorage() {
         };
       }),
       wins: normalizeWins(state.wins),
+      archive: state.archive,
     };
 
     localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
@@ -296,6 +361,9 @@ function loadStateFromStorage() {
     state.players = players;
     state.rounds = rounds;
     state.wins = wins;
+    state.archive = normalizeArchive(parsed.archive);
+    state.gameId = typeof parsed.gameId === 'string' && parsed.gameId ? parsed.gameId : crypto.randomUUID();
+    state.playedAt = normalizeTimestamp(parsed.playedAt);
     prevGameOver = anyPlayerReachedTarget();
   } catch {
     // Ignore corrupted or unavailable storage data and continue with defaults.
@@ -368,8 +436,8 @@ function showRestartDialog() {
   // "Ohne Sieg" is only available before any player reaches target score.
   const canRestartWithoutWin = allPlayersBelowTarget();
   el.restartDialogMessage.textContent = canRestartWithoutWin
-    ? 'Du kannst jetzt ohne Siegpunkt neu starten oder dem aktuellen Führenden einen Siegpunkt geben.'
-    : 'Bei einem Neustart erhält der aktuelle Führende einen Siegpunkt.';
+    ? 'Das Spiel kommt ins Archiv. Du kannst es offen lassen und später fortsetzen oder jetzt beenden: Dann erhält der aktuelle Führende einen Siegpunkt.'
+    : 'Das Spiel kommt ins Archiv und der aktuelle Führende erhält einen Siegpunkt.';
   el.restartNoWinBtn.hidden = !canRestartWithoutWin;
   el.restartNoWinBtn.style.display = canRestartWithoutWin ? '' : 'none';
 
@@ -389,27 +457,30 @@ function setWins(wins) {
   state.wins = wins;
 }
 
-function addWinsForLeaders() {
+// Tie handling: every leader counts as a winner.
+function getLeaders() {
   const ranking = getRanking();
-  if (!ranking.length) {
-    return;
-  }
+  return ranking.filter((entry) => entry.total === ranking[0].total);
+}
 
-  const topScore = ranking[0].total;
-  const leaders = ranking.filter((r) => r.total === topScore);
-
-  // Tie handling: every leader gets a win.
+function changeWins(names, delta) {
   const wins = getWins();
-  for (const leader of leaders) {
-    wins[leader.name] = (wins[leader.name] || 0) + 1;
+  for (const name of names) {
+    const count = (wins[name] || 0) + delta;
+    if (count > 0) {
+      wins[name] = count;
+    } else {
+      delete wins[name];
+    }
   }
 
   setWins(wins);
 }
 
-function getRanking() {
-  const totals = getTotalsMap();
-  return state.players
+// The scoring helpers take any { players, rounds } and default to the running game.
+function getRanking(game = state) {
+  const totals = getTotalsMap(game);
+  return game.players
     .map((player) => ({
       id: player.id,
       name: player.name,
@@ -418,14 +489,14 @@ function getRanking() {
     .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'de'));
 }
 
-function getTotalsMap() {
+function getTotalsMap(game = state) {
   // Totals are recomputed from rounds on each render to keep state minimal.
   const totals = {};
-  for (const player of state.players) {
+  for (const player of game.players) {
     totals[player.id] = 0;
   }
 
-  for (const round of state.rounds) {
+  for (const round of game.rounds) {
     for (const playerId of Object.keys(round.scores)) {
       const value = Number(round.scores[playerId]);
       if (!Number.isNaN(value)) {
@@ -451,24 +522,110 @@ function hasAnyData() {
 }
 
 function resetCurrentGame() {
+  state.gameId = crypto.randomUUID();
+  state.playedAt = Date.now();
   state.rounds = [createRound()];
   prevGameOver = false;
 }
 
 function startNewGame({ shouldCountWin }) {
   // Winner points are only awarded when explicitly requested.
-  if (shouldCountWin && hasAnyData()) {
-    addWinsForLeaders();
-  }
-
+  archiveCurrentGame({ shouldCountWin });
   resetCurrentGame();
   render();
+}
+
+// ---------- Game Archive ----------
+
+function archiveCurrentGame({ shouldCountWin }) {
+  if (!hasAnyData()) {
+    return;
+  }
+
+  const leaders = shouldCountWin ? getLeaders() : [];
+  changeWins(
+    leaders.map((leader) => leader.name),
+    1,
+  );
+
+  state.archive.push({
+    id: state.gameId,
+    playedAt: state.playedAt,
+    players: state.players.map((player) => ({ ...player })),
+    rounds: state.rounds
+      .map((round) => state.players.map((player) => normalizeScore(round.scores[player.id])))
+      .filter((scores) => scores.some((score) => score !== null)),
+    winnerIds: leaders.map((leader) => leader.id),
+    winCounted: leaders.length > 0,
+  });
+}
+
+function getArchiveNewestFirst() {
+  return [...state.archive].sort((a, b) => b.playedAt - a.playedAt);
+}
+
+// Turns the compact score arrays back into the round objects used by the running game.
+function expandRounds(game) {
+  return game.rounds.map((scores) => ({
+    id: crypto.randomUUID(),
+    scores: Object.fromEntries(game.players.map((player, index) => [player.id, scores[index]])),
+  }));
+}
+
+function resumeGame(game) {
+  archiveCurrentGame({ shouldCountWin: anyPlayerReachedTarget() });
+
+  // The game is open again: its win is counted anew once it ends.
+  if (game.winCounted) {
+    const winners = game.players.filter((player) => game.winnerIds.includes(player.id));
+    changeWins(
+      winners.map((player) => player.name),
+      -1,
+    );
+  }
+
+  state.archive = state.archive.filter((entry) => entry.id !== game.id);
+  state.gameId = game.id;
+  state.playedAt = game.playedAt;
+  state.players = game.players;
+  state.rounds = expandRounds(game);
+  prevGameOver = anyPlayerReachedTarget();
+  render();
+}
+
+function startRematch(game) {
+  archiveCurrentGame({ shouldCountWin: anyPlayerReachedTarget() });
+  state.players = game.players.map((player) => ({ ...player }));
+  resetCurrentGame();
+  render();
+}
+
+// Everyone from earlier games who is not playing right now, most recent first.
+function findKnownPlayers() {
+  const seenNames = new Set(state.players.map((player) => player.name.toLowerCase()));
+  const candidates = [
+    ...getArchiveNewestFirst().flatMap((game) => game.players),
+    // Wins from before the archive existed only have a name.
+    ...Object.keys(getWins()).map((name) => ({ name })),
+  ];
+
+  return candidates.filter((player) => {
+    const key = player.name.toLowerCase();
+    if (seenNames.has(key)) {
+      return false;
+    }
+    seenNames.add(key);
+    return true;
+  });
 }
 
 function clearAllData() {
   state.players = [];
   state.rounds = [createRound()];
   state.wins = {};
+  state.archive = [];
+  state.gameId = crypto.randomUUID();
+  state.playedAt = Date.now();
   prevGameOver = false;
 
   try {
@@ -541,6 +698,13 @@ async function renamePlayer(playerId) {
   }
 
   player.name = normalized;
+  // Same person in earlier games, unless someone else there already has that name.
+  for (const game of state.archive) {
+    const archived = game.players.find((entry) => entry.id === playerId);
+    if (archived && !game.players.some((entry) => entry.name.toLowerCase() === normalized.toLowerCase())) {
+      archived.name = normalized;
+    }
+  }
   render();
 }
 
@@ -576,7 +740,11 @@ function updateScore(roundId, playerId, value) {
   }
 
   // Score inputs are sanitized centrally: integer + non-negative, or null when left empty.
-  round.scores[playerId] = normalizeScore(value);
+  const score = normalizeScore(value);
+  if (score !== (round.scores[playerId] ?? null)) {
+    state.playedAt = Date.now();
+  }
+  round.scores[playerId] = score;
   render();
 }
 
@@ -776,8 +944,8 @@ async function removeRound(roundId) {
   render();
 }
 
-function getPositionMap() {
-  const ranking = getRanking();
+function getPositionMap(game = state) {
+  const ranking = getRanking(game);
   const positions = {};
   let previousScore;
   let previousPosition = 0;
@@ -790,6 +958,24 @@ function getPositionMap() {
   });
 
   return positions;
+}
+
+function renderKnownPlayers() {
+  const known = findKnownPlayers().slice(0, MAX_KNOWN_PLAYERS);
+  el.knownPlayers.hidden = known.length === 0;
+  el.knownPlayersList.replaceChildren(
+    ...known.map(({ name }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'known-player-btn';
+      button.textContent = `+ ${name}`;
+      button.setAttribute('aria-label', `${name} hinzufügen`);
+      button.addEventListener('click', () => {
+        void addPlayer(name);
+      });
+      return button;
+    }),
+  );
 }
 
 function renderPlayers() {
@@ -1141,8 +1327,12 @@ function renderRanking() {
     el.statusText.textContent = 'Live-Platzierung während des Spiels.';
   }
 
-  const positions = getPositionMap();
-  for (const entry of ranking) {
+  renderRankingItems(el.rankingList, state);
+}
+
+function renderRankingItems(list, game) {
+  const positions = getPositionMap(game);
+  const items = getRanking(game).map((entry) => {
     const item = document.createElement('li');
     if (positions[entry.id] === 1) {
       item.classList.add('top');
@@ -1153,8 +1343,102 @@ function renderRanking() {
     const total = document.createElement('strong');
     total.textContent = `${entry.total} Punkte`;
     item.append(name, total);
-    el.rankingList.append(item);
+    return item;
+  });
+  list.replaceChildren(...items);
+}
+
+const dateFormat = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+
+function getWinnerNames(game) {
+  return game.players
+    .filter((player) => game.winnerIds.includes(player.id))
+    .map((player) => player.name)
+    .join(' & ');
+}
+
+function renderArchive() {
+  const games = getArchiveNewestFirst();
+  const visibleGames = showFullArchive ? games : games.slice(0, ARCHIVE_PREVIEW_COUNT);
+
+  el.archiveMoreBtn.hidden = games.length <= ARCHIVE_PREVIEW_COUNT;
+  el.archiveMoreBtn.textContent = showFullArchive ? 'Weniger anzeigen' : `Alle ${games.length} Spiele anzeigen`;
+
+  if (!games.length) {
+    const empty = document.createElement('p');
+    empty.textContent = 'Noch keine Spiele im Archiv. Sobald du ein neues Spiel startest, landet das alte hier.';
+    el.archiveList.replaceChildren(empty);
+    return;
   }
+
+  el.archiveList.replaceChildren(
+    ...visibleGames.map((game) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'archive-item';
+
+      const info = document.createElement('span');
+      info.className = 'archive-info';
+      const date = document.createElement('strong');
+      date.textContent = dateFormat.format(game.playedAt);
+      const names = document.createElement('span');
+      names.className = 'archive-names';
+      names.textContent = game.players.map((player) => player.name).join(', ');
+      info.append(date, names);
+
+      const status = document.createElement('span');
+      const isOpen = game.winnerIds.length === 0;
+      status.className = isOpen ? 'archive-status archive-status--open' : 'archive-status';
+      status.textContent = isOpen ? 'Offen' : `👑 ${getWinnerNames(game)}`;
+
+      button.append(info, status);
+      button.addEventListener('click', () => {
+        openGameDialog(game);
+      });
+      return button;
+    }),
+  );
+}
+
+function openGameDialog(game) {
+  const view = { players: game.players, rounds: expandRounds(game) };
+  const isOpen = game.winnerIds.length === 0;
+  const roundsLabel = game.rounds.length === 1 ? '1 Runde' : `${game.rounds.length} Runden`;
+
+  closePad();
+  gameDialogId = game.id;
+  el.gameDialogStatus.textContent = isOpen ? 'Offenes Spiel' : `Gewonnen: ${getWinnerNames(game)}`;
+  el.gameDialogTitle.textContent = `${dateFormat.format(game.playedAt)} · ${roundsLabel}`;
+  renderRankingItems(el.gameDialogRanking, view);
+
+  const notes = [];
+  if (hasAnyData()) {
+    notes.push('Das laufende Spiel wird vorher im Archiv gespeichert.');
+  }
+  if (game.winCounted) {
+    notes.push('Beim Fortsetzen wird der Siegpunkt zurückgenommen, bis das Spiel wieder beendet ist.');
+  }
+  el.gameDialogNote.textContent = notes.join(' ');
+
+  el.gameDialog.showModal();
+  // The canvas needs its real size, so the chart is only drawn once the dialog is visible.
+  gameDialogChart = createScoreChart(el.gameDialogCanvas);
+  updateScoreChart(gameDialogChart, view, 'none');
+}
+
+// Runs an action on the game shown in the dialog and brings the score table into view.
+function playFromGameDialog(action) {
+  const game = state.archive.find((entry) => entry.id === gameDialogId);
+  el.gameDialog.close();
+  if (!game) {
+    return;
+  }
+
+  action(game);
+  if (mobilePlayersQuery.matches) {
+    el.playersDetails.open = false;
+  }
+  el.roundsCard.scrollIntoView();
 }
 
 function renderWinsPanel() {
@@ -1184,13 +1468,13 @@ function renderWinsPanel() {
 }
 
 // Running totals per player: one point for the start, then one after every round that has scores.
-function getScoreHistory() {
-  const lastRound = state.rounds[state.rounds.length - 1];
+function getScoreHistory(game) {
+  const lastRound = game.rounds[game.rounds.length - 1];
   const isLastRoundEmpty =
-    !lastRound || state.players.every((player) => (lastRound.scores[player.id] ?? null) === null);
-  const rounds = isLastRoundEmpty ? state.rounds.slice(0, -1) : state.rounds;
+    !lastRound || game.players.every((player) => (lastRound.scores[player.id] ?? null) === null);
+  const rounds = isLastRoundEmpty ? game.rounds.slice(0, -1) : game.rounds;
 
-  const series = state.players.map((player) => {
+  const series = game.players.map((player) => {
     let total = 0;
     const data = [0];
     for (const round of rounds) {
@@ -1226,73 +1510,73 @@ const targetLinePlugin = {
   },
 };
 
-function renderChart() {
-  const { labels, series } = getScoreHistory();
-
-  if (!scoreChart) {
-    scoreChart = new Chart(el.scoreChartCanvas, {
-      type: 'line',
-      data: { labels: [], datasets: [] },
-      plugins: [targetLinePlugin],
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { mode: 'index', intersect: false },
-        plugins: {
-          legend: {
-            position: 'bottom',
-            labels: {
-              usePointStyle: true,
-              pointStyleWidth: 22,
-              padding: 12,
-              // The default takes the point border, which is the card color here.
-              generateLabels: (chart) =>
-                chart.data.datasets.map((dataset, datasetIndex) => ({
-                  datasetIndex,
-                  text: dataset.label,
-                  fontColor: '#1d1b1a',
-                  pointStyle: 'line',
-                  strokeStyle: dataset.borderColor,
-                  lineWidth: 3,
-                  lineDash: dataset.borderDash,
-                  hidden: !chart.isDatasetVisible(datasetIndex),
-                })),
-            },
-          },
-          tooltip: {
-            itemSort: (a, b) => b.parsed.y - a.parsed.y,
-            callbacks: {
-              labelColor: ({ dataset }) => ({ borderColor: dataset.borderColor, backgroundColor: dataset.borderColor }),
-              title: ([item]) => (!item || item.dataIndex === 0 ? 'Start' : `Nach Runde ${item.dataIndex}`),
-              label: ({ dataset, dataIndex, parsed }) => {
-                const gained = dataIndex > 0 ? ` (+${parsed.y - dataset.data[dataIndex - 1]})` : '';
-                return ` ${dataset.label}: ${parsed.y}${gained}`;
-              },
-            },
+function createScoreChart(canvas) {
+  return new Chart(canvas, {
+    type: 'line',
+    data: { labels: [], datasets: [] },
+    plugins: [targetLinePlugin],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: {
+            usePointStyle: true,
+            pointStyleWidth: 22,
+            padding: 12,
+            // The default takes the point border, which is the card color here.
+            generateLabels: (chart) =>
+              chart.data.datasets.map((dataset, datasetIndex) => ({
+                datasetIndex,
+                text: dataset.label,
+                fontColor: '#1d1b1a',
+                pointStyle: 'line',
+                strokeStyle: dataset.borderColor,
+                lineWidth: 3,
+                lineDash: dataset.borderDash,
+                hidden: !chart.isDatasetVisible(datasetIndex),
+              })),
           },
         },
-        scales: {
-          x: {
-            title: { display: true, text: 'Runde', color: '#6a6259' },
-            ticks: { color: '#6a6259', maxRotation: 0 },
-            grid: { display: false },
-          },
-          y: {
-            beginAtZero: true,
-            // Leaves room for the target label above its line.
-            suggestedMax: TARGET_SCORE + 20,
-            ticks: { precision: 0, stepSize: 50, color: '#6a6259' },
-            grid: { color: 'rgba(50, 42, 30, 0.1)' },
+        tooltip: {
+          itemSort: (a, b) => b.parsed.y - a.parsed.y,
+          callbacks: {
+            labelColor: ({ dataset }) => ({ borderColor: dataset.borderColor, backgroundColor: dataset.borderColor }),
+            title: ([item]) => (!item || item.dataIndex === 0 ? 'Start' : `Nach Runde ${item.dataIndex}`),
+            label: ({ dataset, dataIndex, parsed }) => {
+              const gained = dataIndex > 0 ? ` (+${parsed.y - dataset.data[dataIndex - 1]})` : '';
+              return ` ${dataset.label}: ${parsed.y}${gained}`;
+            },
           },
         },
       },
-    });
-  }
+      scales: {
+        x: {
+          title: { display: true, text: 'Runde', color: '#6a6259' },
+          ticks: { color: '#6a6259', maxRotation: 0 },
+          grid: { display: false },
+        },
+        y: {
+          beginAtZero: true,
+          // Leaves room for the target label above its line.
+          suggestedMax: TARGET_SCORE + 20,
+          ticks: { precision: 0, stepSize: 50, color: '#6a6259' },
+          grid: { color: 'rgba(50, 42, 30, 0.1)' },
+        },
+      },
+    },
+  });
+}
+
+function updateScoreChart(chart, game, mode) {
+  const { labels, series } = getScoreHistory(game);
 
   // Reuse dataset objects so lines hidden via the legend stay hidden across renders.
-  const existing = new Map(scoreChart.data.datasets.map((dataset) => [dataset.playerId, dataset]));
-  scoreChart.data.labels = labels;
-  scoreChart.data.datasets = series.map(({ player, data }) => {
+  const existing = new Map(chart.data.datasets.map((dataset) => [dataset.playerId, dataset]));
+  chart.data.labels = labels;
+  chart.data.datasets = series.map(({ player, data }) => {
     const color = playerColor(player);
     const dash = PLAYER_DASHES[Math.floor(player.color / PLAYER_COLORS.length) % PLAYER_DASHES.length];
     return Object.assign(existing.get(player.id) ?? { playerId: player.id }, {
@@ -1309,19 +1593,26 @@ function renderChart() {
       pointBorderWidth: 1.5,
     });
   });
+  chart.update(mode);
+}
+
+function renderChart() {
+  scoreChart ??= createScoreChart(el.scoreChartCanvas);
   // No animation while typing on the pad, otherwise the lines wobble with every digit.
-  scoreChart.update(pad ? 'none' : undefined);
+  updateScoreChart(scoreChart, state, pad ? 'none' : undefined);
 }
 
 function render() {
   // Single render entry point after each state mutation.
   isRendering = true;
   renderPlayers();
+  renderKnownPlayers();
   renderRoundsTable();
   isRendering = false;
   renderPad();
   renderRanking();
   renderWinsPanel();
+  renderArchive();
   renderChart();
   saveStateToStorage();
 }
@@ -1359,13 +1650,17 @@ el.resetWinsBtn.addEventListener('click', async () => {
     return;
   }
   setWins({});
+  // Resuming an old game must not take away a win that no longer exists.
+  for (const game of state.archive) {
+    game.winCounted = false;
+  }
   render();
 });
 
 el.resetAllDataBtn.addEventListener('click', async () => {
   const confirmed = await showConfirm(
     'Alle Daten löschen',
-    'Möchtest du wirklich alle Spielerdaten, Runden und Siege löschen? Diese Aktion kann nicht rückgängig gemacht werden.',
+    'Möchtest du wirklich alle Spielerdaten, Runden, Siege und das Spielarchiv löschen? Diese Aktion kann nicht rückgängig gemacht werden.',
     { confirmLabel: 'Alles löschen' },
   );
   if (!confirmed) {
@@ -1445,6 +1740,43 @@ el.restartDialog.addEventListener('close', () => {
     restartResolver(null);
     restartResolver = undefined;
   }
+});
+
+el.gameResumeBtn.addEventListener('click', () => {
+  playFromGameDialog(resumeGame);
+});
+
+el.gameRematchBtn.addEventListener('click', () => {
+  playFromGameDialog(startRematch);
+});
+
+el.gameDeleteBtn.addEventListener('click', async () => {
+  const confirmed = await showConfirm(
+    'Spiel löschen',
+    'Möchtest du dieses Spiel wirklich aus dem Archiv löschen? Gezählte Siege bleiben erhalten.',
+    { confirmLabel: 'Löschen' },
+  );
+  if (!confirmed) {
+    return;
+  }
+
+  state.archive = state.archive.filter((game) => game.id !== gameDialogId);
+  el.gameDialog.close();
+  render();
+});
+
+el.gameCloseBtn.addEventListener('click', () => {
+  el.gameDialog.close();
+});
+
+el.gameDialog.addEventListener('close', () => {
+  gameDialogChart?.destroy();
+  gameDialogChart = undefined;
+});
+
+el.archiveMoreBtn.addEventListener('click', () => {
+  showFullArchive = !showFullArchive;
+  renderArchive();
 });
 
 el.legalDialogOpenBtn.addEventListener('click', () => {
