@@ -7,7 +7,7 @@ const MAX_SCORE_DIGITS = 3;
 const ARCHIVE_PREVIEW_COUNT = 5;
 const MAX_KNOWN_NAMES = 12;
 // After a break this long the app asks whether the party goes on, so wins are not counted on by accident.
-const LONG_BREAK_MS = 8 * 60 * 60 * 1000;
+const LONG_BREAK_MS = 2 * 60 * 60 * 1000;
 
 // Line colors in a fixed, colorblind-checked order. Past eight players the hues repeat with a dash pattern.
 const PLAYER_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
@@ -40,6 +40,11 @@ let prevGameOver = false;
 
 // Replacing the table removes the focused input, which makes the browser fire "change" in the middle of a render.
 let isRendering = false;
+
+// Leaving a score field saves it while the mouse button is still down. Rendering right then would replace
+// the element being clicked and swallow the click, so it waits until the button is released.
+let isPointerDown = false;
+let isRenderPending = false;
 
 // Score cell being edited with the on-screen pad: { roundId, playerId, digits, bonus, fresh } or null.
 let pad = null;
@@ -1592,7 +1597,9 @@ function createScoreInput(round, player, scoreOrder) {
   input.dataset.roundId = round.id;
   input.dataset.playerId = player.id;
 
+  let wasFocused = false;
   input.addEventListener('pointerdown', (event) => {
+    wasFocused = document.activeElement === input;
     // Decide before focus happens: a read-only field never opens the phone keyboard.
     setUsePad(event.pointerType !== 'mouse');
   });
@@ -1601,6 +1608,10 @@ function createScoreInput(round, player, scoreOrder) {
       openPad(round.id, player.id);
     } else {
       closePad();
+      // Typing replaces the old value. A second click places the cursor as usual.
+      if (!wasFocused) {
+        input.select();
+      }
     }
   });
   input.addEventListener('change', () => {
@@ -1928,6 +1939,12 @@ function renderChart() {
 }
 
 function render() {
+  if (isPointerDown) {
+    isRenderPending = true;
+    return;
+  }
+
+  isRenderPending = false;
   isRendering = true;
   renderPlayers();
   renderKnownNames();
@@ -1940,7 +1957,43 @@ function render() {
   renderChart();
 }
 
+function renderPending() {
+  if (!isRenderPending) {
+    return;
+  }
+
+  // The click may have moved the focus to another score field, which is about to be replaced.
+  const { scoreOrder } = document.activeElement.dataset;
+  render();
+  if (scoreOrder !== undefined) {
+    focusScoreInput(scoreOrder);
+  }
+}
+
 // ---------- Event Wiring ----------
+
+document.addEventListener(
+  'pointerdown',
+  () => {
+    isPointerDown = true;
+  },
+  true,
+);
+
+for (const type of ['pointerup', 'pointercancel']) {
+  document.addEventListener(
+    type,
+    () => {
+      isPointerDown = false;
+      // Only for presses that do not end in a click, which would be handled below first.
+      setTimeout(renderPending);
+    },
+    true,
+  );
+}
+
+// Runs after the handlers of the clicked element, but before the next key press can reach an outdated field.
+document.addEventListener('click', renderPending);
 
 el.playerForm.addEventListener('submit', async (event) => {
   event.preventDefault();
