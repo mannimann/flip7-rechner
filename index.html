@@ -4,9 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Flip 7 Punktezähler</title>
-    <link rel="stylesheet" href="styles.css" />
+    <!-- Raise ?v= when these files change, so browsers do not mix the new page with cached old files. -->
+    <link rel="stylesheet" href="styles.css?v=3" />
     <script src="vendor/chart.min.js"></script>
-    <script defer src="app.js"></script>
+    <script defer src="app.js?v=3"></script>
   </head>
   <body>
     <div class="bg-grid" aria-hidden="true"></div>
@@ -27,7 +28,7 @@
           </summary>
           <div class="players-content">
             <p class="players-description">
-              Hinzufügen und entfernen. Die Spieler stehen sofort in der Punktetabelle bereit.
+              Tippe einen Spieler an, um ihn umzubenennen, zu ersetzen oder herauszunehmen.
             </p>
             <form id="playerForm" class="inline-form">
               <input id="playerNameInput" type="text" maxlength="20" placeholder="Name" required />
@@ -45,7 +46,7 @@
       <section class="card" id="roundsCard">
         <div class="card-head row-between">
           <div>
-            <h2>Runden und Punkte</h2>
+            <h2>Runden und Punkte <span id="gameNumber" class="head-note"></span></h2>
             <p>Feld antippen und Punkte eintragen. Auch alte Runden bleiben änderbar.</p>
           </div>
         </div>
@@ -71,7 +72,7 @@
         </div>
         <ol id="rankingList" class="ranking-list"></ol>
         <div class="ranking-actions">
-          <button id="restartFromRankingBtn" class="btn" type="button">Neues Spiel</button>
+          <button id="finishFromRankingBtn" class="btn" type="button"></button>
         </div>
       </section>
 
@@ -81,29 +82,39 @@
           <p>Punktestand nach jeder Runde.</p>
         </div>
         <div class="chart-wrap">
-          <canvas id="scoreChart" role="img" aria-label="Liniendiagramm: Punktestand aller Spieler nach jeder Runde"></canvas>
+          <canvas
+            id="scoreChart"
+            role="img"
+            aria-label="Liniendiagramm: Punktestand aller Spieler nach jeder Runde"
+          ></canvas>
         </div>
       </section>
 
-      <section class="card" id="winsCard">
+      <section class="card" id="partyCard">
         <div class="card-head">
-          <h2>Siege aller Spiele</h2>
-          <p>Gesamtauswertung über alle bisher gespielten Partien.</p>
+          <h2>Siege in dieser Party</h2>
+          <p>Über alle Spiele gezählt. In einer neuen Party starten alle wieder bei 0.</p>
         </div>
         <div id="winsList" class="wins-list"></div>
+        <details id="partyGames" class="party-games" hidden>
+          <summary>Beendete Spiele <span id="partyGamesCount"></span></summary>
+          <div id="partyGamesList" class="archive-list"></div>
+        </details>
         <div class="side-panel-actions">
-          <button id="resetWinsBtn" class="btn btn-danger" type="button">Siege zurücksetzen</button>
-          <button id="resetAllDataBtn" class="btn btn-danger" type="button">Alle Daten löschen</button>
+          <button id="newPartyBtn" class="btn" type="button">Neue Party</button>
         </div>
       </section>
 
       <section class="card" id="archiveCard">
         <div class="card-head">
-          <h2>Spielarchiv</h2>
-          <p>Frühere Spiele ansehen, fortsetzen oder mit denselben Spielern neu starten.</p>
+          <h2>Frühere Partys</h2>
+          <p>Ansehen, fortsetzen oder mit denselben Spielern neu anfangen.</p>
         </div>
         <div id="archiveList" class="archive-list"></div>
         <button id="archiveMoreBtn" class="link-btn archive-more" type="button" hidden></button>
+        <div class="side-panel-actions">
+          <button id="resetAllDataBtn" class="btn btn-danger" type="button">Alle Daten löschen</button>
+        </div>
       </section>
     </main>
 
@@ -131,7 +142,9 @@
         <button type="button" class="pad-key" data-key="4">4</button>
         <button type="button" class="pad-key" data-key="5">5</button>
         <button type="button" class="pad-key" data-key="6">6</button>
-        <button type="button" class="pad-key pad-key-bonus" data-key="bonus" id="padBonus" aria-pressed="false">+15<small>Flip 7</small></button>
+        <button type="button" class="pad-key pad-key-bonus" data-key="bonus" id="padBonus" aria-pressed="false">
+          +15<small>Flip 7</small>
+        </button>
         <button type="button" class="pad-key" data-key="7">7</button>
         <button type="button" class="pad-key" data-key="8">8</button>
         <button type="button" class="pad-key" data-key="9">9</button>
@@ -141,46 +154,145 @@
       </div>
     </section>
 
+    <!-- Submit buttons close their dialog and return their value, data-close buttons just dismiss it. -->
     <dialog id="appDialog" class="popup-dialog">
       <form method="dialog" class="dialog-content popup-content">
-        <p id="appDialogEyebrow" class="popup-eyebrow">Hinweis</p>
-        <h3 id="appDialogTitle">Meldung</h3>
+        <p id="appDialogEyebrow" class="popup-eyebrow"></p>
+        <h3 id="appDialogTitle"></h3>
         <p id="appDialogMessage"></p>
         <menu class="popup-actions">
-          <button id="appDialogCancel" value="cancel" class="btn btn-secondary" type="button">Abbrechen</button>
-          <button id="appDialogConfirm" value="confirm" class="btn" type="button">OK</button>
+          <button id="appDialogCancel" class="btn btn-secondary" type="button" data-close></button>
+          <button id="appDialogConfirm" class="btn" value="confirm"></button>
         </menu>
+      </form>
+    </dialog>
+
+    <dialog id="playerDialog" class="popup-dialog">
+      <form method="dialog" class="dialog-content popup-content">
+        <p id="playerDialogStatus" class="popup-eyebrow"></p>
+        <h3 id="playerDialogName"></h3>
+        <p id="playerDialogInfo"></p>
+        <div class="dialog-actions">
+          <button class="choice-btn" value="bring-back" data-when="absent">
+            Wieder dabei<small>Spielt mit den bisherigen Siegen weiter</small>
+          </button>
+          <button class="choice-btn" value="rename">Umbenennen<small>Gleiche Person, anderer Name</small></button>
+          <button class="choice-btn" value="replace">
+            Ersetzen<small>Jemand anderes spielt an diesem Platz weiter</small>
+          </button>
+          <button class="choice-btn" value="take-out" data-when="present">
+            Herausnehmen<small id="playerTakeOutNote"></small>
+          </button>
+          <button class="choice-btn choice-btn-danger" value="delete" data-when="absent">
+            Ganz entfernen<small>Löscht auch die Siege in dieser Party</small>
+          </button>
+          <button class="btn btn-secondary" type="button" data-close>Schließen</button>
+        </div>
       </form>
     </dialog>
 
     <dialog id="renameDialog" class="popup-dialog">
       <form method="dialog" class="dialog-content popup-content">
-        <p class="popup-eyebrow">Spieler bearbeiten</p>
-        <h3>Spieler umbenennen</h3>
-        <input id="renamePlayerInput" type="text" maxlength="20" placeholder="Neuer Name" />
+        <p class="popup-eyebrow">Umbenennen</p>
+        <h3>Neuer Name</h3>
+        <p>Gilt nur in dieser Party. Siege und Punkte bleiben.</p>
+        <input id="renamePlayerInput" type="text" maxlength="20" autocomplete="off" aria-label="Neuer Name" />
         <menu class="popup-actions">
-          <button id="renameCancelBtn" value="cancel" class="btn btn-secondary" type="button">Abbrechen</button>
-          <button id="renameSaveBtn" value="save" class="btn" type="button">Speichern</button>
+          <button class="btn btn-secondary" type="button" data-close>Abbrechen</button>
+          <button class="btn" value="save">Speichern</button>
         </menu>
       </form>
     </dialog>
 
-    <dialog id="restartDialog" class="popup-dialog">
+    <dialog id="replaceDialog" class="popup-dialog">
       <form method="dialog" class="dialog-content popup-content">
-        <p class="popup-eyebrow">Neues Spiel</p>
-        <h3>Wie soll das aktuelle Spiel enden?</h3>
-        <p id="restartDialogMessage"></p>
-        <menu class="popup-actions popup-actions-stack">
-          <button id="restartNoWinBtn" value="no-win" class="btn popup-top-action" type="button">
-            Offen lassen, später fortsetzen
-          </button>
-          <div class="popup-choice-row">
-            <button id="restartCancelBtn" value="cancel" class="btn btn-secondary" type="button">Abbrechen</button>
-            <button id="restartWithWinBtn" value="with-win" class="btn" type="button">
-              Mit Sieg beenden
-            </button>
-          </div>
+        <p class="popup-eyebrow">Ersetzen</p>
+        <h3 id="replaceDialogTitle"></h3>
+        <input
+          id="replaceNameInput"
+          type="text"
+          maxlength="20"
+          placeholder="Name"
+          autocomplete="off"
+          list="knownNames"
+          aria-labelledby="replaceDialogTitle"
+        />
+        <div class="check-list">
+          <label id="replaceWinsOption" class="check-item">
+            <input id="replaceWinsInput" type="checkbox" />
+            <span id="replaceWinsLabel"></span>
+          </label>
+          <label id="replacePointsOption" class="check-item">
+            <input id="replacePointsInput" type="checkbox" />
+            <span id="replacePointsLabel"></span>
+          </label>
+        </div>
+        <p id="replaceNote" class="dialog-note"></p>
+        <menu class="popup-actions">
+          <button class="btn btn-secondary" type="button" data-close>Abbrechen</button>
+          <button class="btn" value="replace">Ersetzen</button>
         </menu>
+      </form>
+    </dialog>
+
+    <dialog id="finishDialog" class="popup-dialog">
+      <form method="dialog" class="dialog-content popup-content">
+        <p id="finishDialogStatus" class="popup-eyebrow"></p>
+        <h3 id="finishDialogTitle"></h3>
+        <p id="finishDialogMessage"></p>
+        <div class="dialog-actions">
+          <button id="finishWithWinBtn" class="btn" value="with-win"></button>
+          <button id="finishNoWinBtn" class="btn btn-secondary" value="no-win">Ohne Sieg beenden</button>
+          <button class="btn btn-secondary" type="button" data-close>Weiterspielen</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="newPartyDialog" class="popup-dialog">
+      <form method="dialog" class="dialog-content popup-content">
+        <p class="popup-eyebrow">Neue Party</p>
+        <h3>Wer spielt mit?</h3>
+        <p>Alle starten mit 0 Siegen.</p>
+        <div id="newPartyPlayers" class="check-list"></div>
+        <div class="add-row">
+          <input
+            id="newPartyNameInput"
+            type="text"
+            maxlength="20"
+            placeholder="Weiterer Name"
+            autocomplete="off"
+            list="knownNames"
+            aria-label="Weiterer Name"
+          />
+          <button id="newPartyAddBtn" class="btn btn-secondary" type="button">Hinzufügen</button>
+        </div>
+        <p id="newPartyNote" class="dialog-note">
+          Die aktuelle Party kommt ins Archiv, auch mit offenem Spiel. Du kannst sie später fortsetzen.
+        </p>
+        <menu class="popup-actions">
+          <button class="btn btn-secondary" type="button" data-close>Abbrechen</button>
+          <button class="btn" value="start">Party starten</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="partyDialog" class="popup-dialog">
+      <form method="dialog" class="dialog-content popup-content">
+        <p class="popup-eyebrow">Frühere Party</p>
+        <h3 id="partyDialogTitle"></h3>
+        <h4>Siege</h4>
+        <div id="partyDialogWins" class="wins-list"></div>
+        <h4>Spiele</h4>
+        <div id="partyDialogGames" class="archive-list"></div>
+        <p id="partyDialogNote" class="dialog-note">Die aktuelle Party kommt vorher ins Archiv.</p>
+        <div class="dialog-actions">
+          <button class="btn" value="resume">Fortsetzen</button>
+          <button class="btn btn-secondary" value="new">Neue Party mit diesen Spielern</button>
+          <div class="dialog-actions-row">
+            <button class="btn btn-danger" value="delete">Löschen</button>
+            <button class="btn btn-secondary" type="button" data-close>Schließen</button>
+          </div>
+        </div>
       </form>
     </dialog>
 
@@ -188,19 +300,24 @@
       <form method="dialog" class="dialog-content popup-content">
         <p id="gameDialogStatus" class="popup-eyebrow"></p>
         <h3 id="gameDialogTitle"></h3>
+        <p id="gameDialogInfo"></p>
         <ol id="gameDialogRanking" class="ranking-list game-ranking"></ol>
         <div class="chart-wrap game-chart">
           <canvas id="gameDialogChart" role="img" aria-label="Liniendiagramm: Punktestand nach jeder Runde"></canvas>
         </div>
-        <p id="gameDialogNote" class="game-note"></p>
-        <div class="game-actions">
-          <button id="gameResumeBtn" class="btn" type="button">Fortsetzen</button>
-          <button id="gameRematchBtn" class="btn btn-secondary" type="button">Neues Spiel mit diesen Spielern</button>
-          <button id="gameDeleteBtn" class="btn btn-danger" type="button">Löschen</button>
-          <button id="gameCloseBtn" class="btn btn-secondary" type="button">Schließen</button>
+        <div class="dialog-actions">
+          <button id="gameReopenBtn" class="choice-btn" value="reopen">
+            Wieder öffnen<small>Falls es aus Versehen beendet wurde. Ein Sieg wird dabei zurückgenommen.</small>
+          </button>
+          <div class="dialog-actions-row">
+            <button id="gameDeleteBtn" class="btn btn-danger" value="delete">Löschen</button>
+            <button class="btn btn-secondary" type="button" data-close>Schließen</button>
+          </div>
         </div>
       </form>
     </dialog>
+
+    <datalist id="knownNames"></datalist>
 
     <dialog id="legalDialog" class="popup-dialog legal-dialog">
       <form method="dialog" class="dialog-content popup-content">
@@ -226,8 +343,8 @@
               technisch sicheren Auslieferung der Seite (Art. 6 Abs. 1 lit. f DSGVO).
             </p>
             <p>
-              <strong>Lokale Speicherung:</strong> Spielerliste, Punktestand, Siege und Spielarchiv werden ausschließlich
-              lokal im Browser (localStorage) gespeichert. Diese Daten verlassen dein Gerät nicht.
+              <strong>Lokale Speicherung:</strong> Spielerliste, Punktestände, Siege und frühere Partys werden
+              ausschließlich lokal im Browser (localStorage) gespeichert. Diese Daten verlassen dein Gerät nicht.
             </p>
             <p>
               <strong>Externe Ressourcen:</strong> Alle eingebundenen Skripte und Schriftarten werden lokal von diesem
@@ -241,7 +358,7 @@
           </section>
         </div>
         <menu class="popup-actions">
-          <button id="legalDialogCloseBtn" value="close" class="btn" type="button">Schließen</button>
+          <button class="btn" type="button" data-close>Schließen</button>
         </menu>
       </form>
     </dialog>

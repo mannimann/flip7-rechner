@@ -16,6 +16,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   font-family:
@@ -127,6 +131,7 @@ h3 {
   border-radius: 16px;
   box-shadow: 0 12px 28px rgba(23, 19, 13, 0.08);
   padding: 1rem;
+  scroll-margin-top: 0.5rem;
   animation: reveal 420ms ease both;
 }
 
@@ -140,7 +145,7 @@ h3 {
 
 #rankingCard,
 #chartCard,
-#winsCard,
+#partyCard,
 #archiveCard {
   grid-column: span 6;
 }
@@ -149,6 +154,13 @@ h3 {
   margin: 0.3rem 0 0;
   color: var(--muted);
   font-size: 0.9rem;
+}
+
+.head-note {
+  color: var(--muted);
+  font-size: 0.7em;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .row-between {
@@ -305,46 +317,55 @@ input[type='text'] {
   gap: 0.45rem;
 }
 
-.tag-list li {
-  display: inline-flex;
-  gap: 0.4rem;
+.player-chip {
+  display: flex;
   align-items: center;
-  background: #fffbef;
+  gap: 0.5rem;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 0 0.8rem;
   border: 1px solid #eadfca;
   border-radius: 999px;
-  padding: 0.25rem 0.6rem;
+  background: #fffbef;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.player-chip:hover {
+  border-color: var(--accent);
+}
+
+.player-chip--absent {
+  border-style: dashed;
+  background: none;
+  color: var(--muted);
+}
+
+.player-chip--absent .player-swatch {
+  opacity: 0.4;
+}
+
+.absent-note {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+
+.player-more {
+  margin-left: auto;
+  color: var(--muted);
+  font-weight: 800;
 }
 
 .player-name {
+  min-width: 0;
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.player-actions {
-  display: inline-flex;
-  gap: 0.3rem;
-}
-
-.player-chip-btn {
-  border: 0;
-  border-radius: 999px;
-  min-width: 26px;
-  height: 26px;
-  padding: 0 0.45rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.edit-player {
-  background: #dff4ef;
-  color: #0f4e49;
-}
-
-.remove-player {
-  background: #f9d5d5;
-  color: #7f1d1d;
 }
 
 /* Header and body are two tables; both take their column widths from these variables. */
@@ -410,15 +431,6 @@ input[type='text'] {
   background: #ccece5;
 }
 
-.rounds-action-btn-danger {
-  background: var(--danger);
-  color: #fff5f5;
-}
-
-.rounds-action-btn-danger:hover {
-  background: var(--danger-strong);
-}
-
 table {
   width: 100%;
   min-width: calc(var(--round-col) + var(--action-col) + var(--player-count, 1) * var(--player-col));
@@ -454,12 +466,8 @@ th {
   display: inline-block;
   width: 18px;
   height: 4px;
+  flex: 0 0 auto;
   border-radius: 2px;
-}
-
-.player-name .player-swatch {
-  margin-right: 0.45rem;
-  vertical-align: middle;
 }
 
 .action-col {
@@ -473,6 +481,11 @@ tfoot td {
 
 .footer-rank-row td {
   background: #efe4c6;
+}
+
+.footer-wins-row td {
+  background: #dff4ef;
+  color: #0f4e49;
 }
 
 td:first-child,
@@ -594,32 +607,22 @@ input.points-input {
   color: #7f1d1d;
 }
 
-.add-round-btn {
-  background: #dff4ef;
-  color: #0f4e49;
+.next-game-btn {
+  background: var(--accent-strong);
+  color: #fff;
 }
 
-.restart-round-btn {
-  background: var(--danger);
-  color: #fff5f5;
+.next-game-btn:hover {
+  background: var(--accent);
+}
+
+.next-game-btn--new {
   animation:
-    restart-pop 500ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
-    restart-pulse 2s ease-in-out 500ms 3;
+    next-game-pop 500ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    next-game-pulse 2s ease-in-out 500ms 3;
 }
 
-.restart-round-btn:hover {
-  background: var(--danger-strong);
-}
-
-.restart-round-btn--static {
-  animation: none;
-}
-
-.restart-round-btn--static:hover {
-  animation: none;
-}
-
-@keyframes restart-pop {
+@keyframes next-game-pop {
   from {
     opacity: 0;
     transform: scale(0.4);
@@ -630,13 +633,13 @@ input.points-input {
   }
 }
 
-@keyframes restart-pulse {
+@keyframes next-game-pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(185, 28, 28, 0);
+    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0);
   }
   50% {
-    box-shadow: 0 0 0 5px rgba(185, 28, 28, 0.4);
+    box-shadow: 0 0 0 5px rgba(15, 118, 110, 0.4);
   }
 }
 
@@ -693,6 +696,17 @@ input.points-input {
   background: #fff3c8;
 }
 
+/* A long name wraps instead of pushing its value off the screen. */
+.ranking-list li,
+.win-row {
+  overflow-wrap: anywhere;
+}
+
+.ranking-list strong,
+.win-row strong {
+  flex: 0 0 auto;
+}
+
 .ranking-actions {
   display: flex;
   gap: 0.6rem;
@@ -720,10 +734,32 @@ input.points-input {
 .win-row {
   display: flex;
   justify-content: space-between;
+  gap: 0.6rem;
   border: 1px solid #eadfc5;
   border-radius: 10px;
   padding: 0.4rem 0.6rem;
   background: #fff8e7;
+}
+
+.win-row--absent {
+  background: none;
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.party-games {
+  margin-top: 0.8rem;
+}
+
+.party-games summary {
+  padding: 0.4rem 0;
+  color: var(--accent-strong);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.party-games .archive-list {
+  margin-top: 0.3rem;
 }
 
 .side-panel-actions {
@@ -734,7 +770,7 @@ input.points-input {
   flex-wrap: wrap;
 }
 
-/* ---------- Game archive ---------- */
+/* ---------- Known names, lists of parties and games ---------- */
 
 .known-players {
   margin-top: 0.7rem;
@@ -824,13 +860,6 @@ input.points-input {
   white-space: nowrap;
 }
 
-.archive-status--open {
-  padding: 0.2rem 0.6rem;
-  border-radius: 999px;
-  background: #dff4ef;
-  color: #0f4e49;
-}
-
 .archive-more {
   margin-top: 0.7rem;
   padding: 0.4rem 0;
@@ -844,25 +873,6 @@ input.points-input {
 
 .chart-wrap.game-chart {
   height: 220px;
-}
-
-.game-note:empty {
-  display: none;
-}
-
-.game-note {
-  font-size: 0.85rem;
-}
-
-.game-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
-  margin-top: 0.8rem;
-}
-
-.game-actions .btn:nth-child(-n + 2) {
-  grid-column: span 2;
 }
 
 /* ---------- Score pad ---------- */
@@ -882,10 +892,6 @@ input.points-input {
   box-shadow: 0 -10px 30px rgba(23, 19, 13, 0.22);
   user-select: none;
   -webkit-user-select: none;
-}
-
-.pad[hidden] {
-  display: none;
 }
 
 .pad button {
@@ -1066,6 +1072,8 @@ dialog::backdrop {
 
 .popup-content {
   background: linear-gradient(180deg, #fffdf6, #fff7e5);
+  /* Long names must not push a dialog wider than the screen. */
+  overflow-wrap: anywhere;
 }
 
 .popup-eyebrow {
@@ -1085,33 +1093,99 @@ dialog::backdrop {
   margin: 1rem 0 0;
 }
 
-.popup-actions-stack {
-  display: block;
+.popup-content h4 {
+  margin: 1rem 0 -0.35rem;
 }
 
-.popup-choice-row {
+.popup-content > input[type='text'],
+.add-row {
+  margin-top: 0.85rem;
+}
+
+.dialog-content .dialog-note {
+  margin: 0.9rem 0 0;
+  font-size: 0.85rem;
+}
+
+/* Stacked, full-width buttons for dialogs that offer a choice. */
+.dialog-actions {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.dialog-actions .btn {
+  width: 100%;
+  min-height: 44px;
+}
+
+.dialog-actions-row {
   display: flex;
   gap: 0.5rem;
-  justify-content: flex-end;
 }
 
-.popup-top-action {
+.choice-btn {
+  min-height: 52px;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid #eadfc5;
+  border-radius: 10px;
+  background: #fff8e7;
+  color: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.choice-btn:hover {
+  border-color: var(--accent);
+}
+
+.choice-btn small {
   display: block;
-  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 400;
 }
 
-.popup-top-action[hidden] {
-  display: none !important;
+.choice-btn-danger {
+  color: var(--danger-strong);
 }
 
-.popup-choice-row,
-.popup-top-action {
-  margin-top: 0.6rem;
+.check-list {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.8rem;
 }
 
-#renamePlayerInput {
-  width: 100%;
-  margin-top: 0.85rem;
+.check-item {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid #eadfc5;
+  border-radius: 10px;
+  background: #fff8e7;
+  cursor: pointer;
+}
+
+.check-item input {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.add-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.add-row .btn {
+  flex: 0 0 auto;
+  width: auto;
 }
 
 .legal-dialog {
@@ -1165,10 +1239,6 @@ dialog::backdrop {
   margin: 0.9rem 0 0;
 }
 
-.dialog-content menu.popup-actions-stack {
-  display: block;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before {
@@ -1194,7 +1264,7 @@ dialog::backdrop {
   #roundsCard,
   #rankingCard,
   #chartCard,
-  #winsCard,
+  #partyCard,
   #archiveCard {
     grid-column: span 12;
   }
@@ -1232,10 +1302,6 @@ dialog::backdrop {
 
   .tag-list {
     gap: 0.35rem;
-  }
-
-  .tag-list li {
-    padding: 0.2rem 0.5rem;
   }
 
   .player-name {
@@ -1354,20 +1420,14 @@ dialog::backdrop {
 
   #playersCard .tag-list {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.35rem;
   }
 
-  .tag-list li {
-    max-width: 100%;
-    padding: 0.18rem 0.45rem;
-  }
-
-  #playersCard .tag-list li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+  .player-chip {
+    width: 100%;
     border-radius: 9px;
-    padding: 0.35rem 0.5rem;
+    padding: 0 0.6rem;
   }
 
   .player-name {
@@ -1376,12 +1436,6 @@ dialog::backdrop {
 
   #playersCard .player-name {
     max-width: none;
-  }
-
-  .player-chip-btn {
-    min-width: 24px;
-    height: 24px;
-    padding: 0 0.4rem;
   }
 
   #roundsCard {
@@ -1443,17 +1497,6 @@ dialog::backdrop {
   .win-row {
     padding: 0.3rem 0.45rem;
     font-size: 0.86rem;
-  }
-
-  /* Keeps the cancel button last when stacked. */
-  .popup-choice-row {
-    flex-direction: column-reverse;
-    gap: 0.4rem;
-  }
-
-  .popup-top-action {
-    width: 100%;
-    margin-left: 0;
   }
 
   .popup-dialog {
